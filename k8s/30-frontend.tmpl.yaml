@@ -1,0 +1,77 @@
+# Frontend variant "__NAME__" (MODE=__MODE__). Rendered by deploy.sh for each strategy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-__NAME__
+  namespace: shop
+spec:
+  selector:
+    app: frontend-__NAME__
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-__NAME__
+  namespace: shop
+  labels:
+    tier: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend-__NAME__
+  template:
+    metadata:
+      labels:
+        app: frontend-__NAME__
+        tier: frontend
+    spec:
+      # Every frontend resolves through dnschaos instead of kube-dns directly.
+      dnsPolicy: None
+      dnsConfig:
+        nameservers:
+          - __CHAOS_DNS_IP__
+        searches:
+          - shop.svc.cluster.local
+          - svc.cluster.local
+          - cluster.local
+        options:
+          - name: ndots
+            value: "5"
+__DNS_OPTIONS__
+      containers:
+        - name: frontend
+          image: python:3.12-slim
+          command: ["python3", "-u", "/app/frontend.py"]
+          env:
+            - name: MODE
+              value: "__MODE__"
+            - name: BACKENDS
+              value: "catalog:8080,cart:8080"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 2
+          volumeMounts:
+            - name: code
+              mountPath: /app
+      volumes:
+        - name: code
+          configMap:
+            name: app-code

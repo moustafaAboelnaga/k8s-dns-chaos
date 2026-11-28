@@ -1,0 +1,59 @@
+# dnschaos: a DNS fault-injection proxy in front of the real cluster DNS.
+# Pods that take part in the experiment point their resolv.conf at __CHAOS_DNS_IP__.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dnschaos
+  namespace: shop
+spec:
+  clusterIP: __CHAOS_DNS_IP__
+  selector:
+    app: dnschaos
+  ports:
+    - name: dns
+      port: 53
+      targetPort: 5353
+      protocol: UDP
+    - name: admin
+      port: 8053
+      targetPort: 8053
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dnschaos
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dnschaos
+  template:
+    metadata:
+      labels:
+        app: dnschaos
+    spec:
+      containers:
+        - name: dnschaos
+          image: python:3.12-slim
+          command: ["python3", "-u", "/app/dnschaos.py"]
+          env:
+            - name: UPSTREAM
+              value: "__KUBE_DNS_IP__"
+          ports:
+            - containerPort: 5353
+              protocol: UDP
+            - containerPort: 8053
+          readinessProbe:
+            httpGet:
+              path: /config
+              port: 8053
+            periodSeconds: 2
+          volumeMounts:
+            - name: code
+              mountPath: /app
+      volumes:
+        - name: code
+          configMap:
+            name: app-code

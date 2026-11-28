@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Control the DNS fault injection.
+#   ./chaos status                     current config + stats + CoreDNS replicas
+#   ./chaos delay 2000                 add 2000 ms to every DNS answer
+#   ./chaos drop 0.3                   drop 30% of DNS queries (clients time out)
+#   ./chaos rcode servfail|nxdomain    answer every query with that error
+#   ./chaos coredns 0|1|2              scale the real CoreDNS
+#   ./chaos names                      which names are being queried (ndots in action)
+#   ./chaos reset                      everything back to healthy
+set -euo pipefail
+cd "$(dirname "$0")"
+[ -f kubeconfig ] && export KUBECONFIG="${KUBECONFIG:-$PWD/kubeconfig}"
+ctl() { kubectl -n shop exec deploy/dnschaos -- python3 /app/dnschaos.py ctl "$@"; }
+case "${1:-status}" in
+  delay)   ctl set "delay_ms=${2:?ms}" ;;
+  drop)    ctl set "drop=${2:?fraction 0..1}" ;;
+  rcode)   ctl set "rcode=${2:?servfail|nxdomain|none}" ;;
+  coredns) kubectl -n kube-system scale deploy/coredns --replicas="${2:?replicas}"; kubectl -n kube-system get deploy coredns ;;
+  names)   ctl stats | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(f"{c:>6}  {n}") for n,c in d["top_names_10s"]]' ;;
+  reset)   ctl reset; kubectl -n kube-system scale deploy/coredns --replicas=1 >/dev/null; echo "coredns replicas -> 1" ;;
+  status)  ctl stats; kubectl -n kube-system get deploy coredns ;;
+  *) sed -n '2,10p' "$0"; exit 1 ;;
+esac
