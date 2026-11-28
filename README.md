@@ -62,6 +62,14 @@ scenarios/  one script per experiment, hypothesis in the header comment
 | resilient | naive + 3 retries with backoff; pod dnsConfig `timeout:1 attempts:1` |
 | strict | naive; readiness probe `/ready` fails when the backend name does not resolve |
 
+## Things that bit during rehearsal (and are now handled)
+
+- **conntrack table full.** Each request opens a new TCP connection and a new UDP DNS flow, and entries live up to 120 s. The VM's default `nf_conntrack_max` (131072) filled up and the kernel started dropping packets at random, which looked exactly like flaky DNS. `setup.sh` now raises it to 1048576; the load generator also sends ~35 req/s per variant instead of 75.
+- **No ICMP reject for a Service without endpoints.** In this k3s, UDP to the kube-dns ClusterIP is silently dropped when CoreDNS has no pods, so "CoreDNS gone" looks like 100% packet loss (10 s per lookup), not a fast error. Other kube-proxy setups reject instead.
+- **glibc stops the search list on a timeout.** One lost response for `catalog.shop.svc.cluster.local` makes glibc skip the remaining search domains and query the bare name `catalog.`, which CoreDNS forwards upstream. One lost packet becomes a ~20 s stall.
+- **Python as PID 1 ignores SIGTERM.** Without a handler, rolled pods keep serving for the whole grace period and keep-alive clients never notice the rollout.
+- **Nagle + delayed ACK.** A backend that writes headers and body separately gives keep-alive clients a ~100 ms floor. `disable_nagle_algorithm = True` fixes it.
+
 ## Pause / resume (between rehearsal and recording)
 
 ```bash

@@ -21,6 +21,8 @@ spec:
           env:
             - name: WORKERS
               value: "4"
+            - name: PAUSE            # seconds between requests per worker; ~35 req/s per variant keeps conntrack churn sane
+              value: "0.1"
             - name: CHAOS_URL
               value: "http://__CHAOS_DNS_IP__:8053/stats"
           ports:

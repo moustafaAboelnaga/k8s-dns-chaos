@@ -48,6 +48,11 @@ export KUBECONFIG="$PWD/kubeconfig"
 echo ">> waiting for the node"
 kubectl wait --for=condition=Ready node --all --timeout=180s
 kubectl get nodes -o wide
+
+# Every demo request is a new TCP connection plus a new UDP DNS flow; with the default 131072-entry
+# conntrack table the VM starts dropping packets ("nf_conntrack: table full") at the demo's load.
+echo ">> raising nf_conntrack_max in the VM"
+limactl shell k3s -- sudo sh -c 'sysctl -w net.netfilter.nf_conntrack_max=1048576 >/dev/null && printf "net.netfilter.nf_conntrack_max = 1048576\n" > /etc/sysctl.d/99-dns-chaos-conntrack.conf'
 echo
 echo "Cluster is up. Next:"
 echo "  export KUBECONFIG=$PWD/kubeconfig"

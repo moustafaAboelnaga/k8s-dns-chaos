@@ -39,6 +39,7 @@ stats = {
     "upstream_errors": 0, "upstream_last": "none yet", "started": time.time(),
 }
 names = collections.Counter()
+expired_by_name = collections.Counter()   # which names never got an upstream answer
 window = collections.deque()   # timestamps of recent queries, for q/s
 
 
@@ -140,12 +141,15 @@ class Upstream:
             now = time.time()
             with self.plock:
                 expired = [k for k, v in self.pending.items() if v[2] < now]
+                expired_names = [parse_question(self.pending[k][1])[0] for k in expired]
                 for k in expired:
                     del self.pending[k]
             if expired:                                    # silence: the client will time out too
                 with lock:
                     stats["upstream_errors"] += len(expired)
                     stats["upstream_last"] = "TIMEOUT"
+                    for n in expired_names:
+                        expired_by_name[n] += 1
             if now - last_rotate > ROTATE_S:
                 last_rotate = now
                 self.rotate()
@@ -183,6 +187,7 @@ def snapshot():
             "config": dict(cfg),
             "qps_10s": round(len(window) / 10.0, 1),
             "top_names_10s": names.most_common(12),
+            "upstream_timeouts_by_name": expired_by_name.most_common(8),
             **stats,
             "uptime_s": round(now - stats["started"]),
         }
